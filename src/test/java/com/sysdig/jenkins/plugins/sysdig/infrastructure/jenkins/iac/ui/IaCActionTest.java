@@ -292,7 +292,7 @@ class IaCActionTest {
         FreeStyleProject project = jenkins.createFreeStyleProject();
         FreeStyleBuild build = jenkins.buildAndAssertSuccess(project);
         XStream2 xstream = new XStream2();
-        String legacyXml = xstream.toXML(new IaCAction(build, sampleJson(), "infra", 1))
+        String legacyXml = xstream.toXML(new IaCAction(null, sampleJson(), "infra", 1))
                 .replaceAll("\\s*<ordinal>.*</ordinal>", "")
                 .replaceAll("\\s*<scannedPath>.*</scannedPath>", "");
         build.addAction((IaCAction) xstream.fromXML(legacyXml));
