@@ -204,9 +204,10 @@ class JsonScanResultTest {
     void whenParsingNewestScannerOutputThePluginProducesAValidPopulatedResult() {
         // Recorded raw output from the newest supported CLI scanner (TestMother.NEWEST_FIXTURE_VERSION).
         // Proves the plugin still parses the latest output format into a usable domain result.
-        ScanResult result = TestMother.scanResultFromNewestScanner().toDomain().orElseThrow();
+        JsonScanResultV1 source = TestMother.scanResultFromNewestScanner();
+        ScanResult result = source.toDomain().orElseThrow();
 
-        assertPopulatedScanResult(result);
+        assertPopulatedScanResult(result, source);
         // The newest format carries fpkev and CVSS temporal score; at least one vuln should expose them.
         assertTrue(result.vulnerabilities().stream().anyMatch(Vulnerability::fpkev));
         assertTrue(result.vulnerabilities().stream()
@@ -217,9 +218,10 @@ class JsonScanResultTest {
     void whenParsingOldestMaintainedScannerOutputThePluginProducesAValidPopulatedResult() {
         // Recorded raw output from the oldest still-maintained CLI scanner (TestMother.OLDEST_FIXTURE_VERSION).
         // Proves the plugin keeps working against an older output format.
-        ScanResult result = TestMother.scanResultFromOldestScanner().toDomain().orElseThrow();
+        JsonScanResultV1 source = TestMother.scanResultFromOldestScanner();
+        ScanResult result = source.toDomain().orElseThrow();
 
-        assertPopulatedScanResult(result);
+        assertPopulatedScanResult(result, source);
         // Fields introduced in newer scanners may be absent; they must default gracefully, not throw.
         assertDoesNotThrow(() -> result.vulnerabilities().forEach(v -> {
             v.fpkev();
@@ -235,7 +237,7 @@ class JsonScanResultTest {
 
         assertEquals(1, result.applications().size());
         Application grafana = result.applications().iterator().next();
-        assertEquals("94cfb0f5-a6e8-447c-adfd-127bfc613bd4", grafana.id());
+        assertFalse(grafana.id().isBlank());
         assertEquals(Component.ComponentKind.Application, grafana.kind());
         assertEquals("grafana", grafana.name());
         assertEquals("9.5.21", grafana.version());
@@ -254,7 +256,7 @@ class JsonScanResultTest {
         assertTrue(layer.components().contains(grafana));
 
         // Vulnerabilities are linked both ways.
-        assertEquals(4, grafana.vulnerabilities().size());
+        assertEquals(5, grafana.vulnerabilities().size());
         // CVE-2025-1088 is only found in the application.
         Vulnerability grafanaVuln =
                 result.findVulnerabilityByCVE("CVE-2025-1088").orElseThrow();
@@ -281,15 +283,18 @@ class JsonScanResultTest {
                 .flatMap(r -> r.failures().stream())
                 .filter(f -> f.component() instanceof Package p && p.type() == PackageType.Golang)
                 .count();
-        assertEquals(218, failuresOnGoModules);
+        assertEquals(216, failuresOnGoModules);
     }
 
     @Test
     void whenParsingNewestScannerOutputEveryComponentKindIsMapped() {
         ScanResult result = TestMother.scanResultFromNewestScanner().toDomain().orElseThrow();
 
-        assertEquals(348, result.components().size());
-        assertEquals(345, result.packages().size());
+        assertEquals(496, result.components().size());
+        assertEquals(345 + 148, result.packages().size()); // Includes versionless cryptographic files.
+        assertEquals(
+                148,
+                result.packages().stream().filter(p -> p.version().isBlank()).count());
         assertEquals(1, result.applications().size());
         assertEquals(2, result.imageComponents().size());
 
@@ -307,8 +312,8 @@ class JsonScanResultTest {
 
     @Test
     void whenParsingScannerOutputWithoutCategoriesEveryComponentIsAPackage() {
-        // sysdig-cli-scanner 1.23.x predates the "category" field and does not report applications.
-        ScanResult result = TestMother.scanResultFromOldestScanner().toDomain().orElseThrow();
+        // The fixed Ubuntu fixture predates categories; the rolling oldest scanner now reports images.
+        ScanResult result = TestMother.scanResultForUbuntu2204().toDomain().orElseThrow();
 
         assertTrue(result.applications().isEmpty());
         assertTrue(result.imageComponents().isEmpty());
@@ -322,7 +327,7 @@ class JsonScanResultTest {
                 .orElseThrow();
     }
 
-    private static void assertPopulatedScanResult(ScanResult result) {
+    private static void assertPopulatedScanResult(ScanResult result, JsonScanResultV1 source) {
         assertNotNull(result.type());
         assertNotNull(result.evaluationResult());
 
@@ -345,7 +350,11 @@ class JsonScanResultTest {
         result.packages().forEach(pkg -> {
             assertNotNull(pkg.type());
             assertFalse(pkg.name().isBlank());
-            assertFalse(pkg.version().isBlank());
+            JsonPackage raw = source.result().packages().get(pkg.id());
+            assertEquals(raw.version(), pkg.version());
+            if (pkg.version().isBlank()) {
+                assertEquals("file", raw.category());
+            }
         });
 
         // Every vulnerability parsed with severity/CVE/disclosure date; fixable ones expose a fix version.

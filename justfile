@@ -67,7 +67,8 @@ update-parent-pom:
 # Update dependencies to latest versions
 [group('update')]
 update-dependencies:
-    mvn versions:use-latest-versions
+    # update-jenkins-version already updates the Jenkins BOM for the selected baseline.
+    mvn versions:use-latest-versions -DprocessDependencyManagement=false
 
 # Update nix flake
 [group('update')]
