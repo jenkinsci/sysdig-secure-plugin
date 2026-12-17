@@ -25,6 +25,10 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
+    const downloadButton = document.getElementById('download-csv');
+    if (downloadButton) {
+      downloadButton.addEventListener('click', download_csv);
+    }
 
     const dataHolderDiv = document.getElementById('index-data-holder');
     if (!dataHolderDiv) {
