@@ -35,11 +35,24 @@ function vulnerabilityAdvisoryUrl(id) {
   return null;
 }
 
+// Keep raw report values for filtering and CSV. Only the renderer supplies markup.
+function reportText(value) {
+  return jQuery.fn.dataTable.util.escapeHtml(String(value ?? ""));
+}
+
+function advisoryLink(id) {
+  const label = reportText(id);
+  const url = vulnerabilityAdvisoryUrl(id);
+  return url
+    ? `<a style="white-space: nowrap;" href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`
+    : label;
+}
+
 function gateAction(source) {
-  var el = `<span>${source}</span>`;
+  var el = reportText(source);
   if (
     typeof source === "string" &&
-    source.trim().toLowerCase().match(/(stop|go|warn)/g)
+    source.trim().toLowerCase().match(/^(stop|go|warn)$/)
   ) {
     const levelClassMap = {
       stop: "danger",
@@ -54,7 +67,7 @@ function gateAction(source) {
     const policyResult = source.trim().toLowerCase();
     el = `
       <span style="display:none;">
-        ${actionLookup[source.toLowerCase()]}
+        ${actionLookup[policyResult]}
       </span>
       <span class="label label-${levelClassMap[policyResult]}">
         ${labelMap[policyResult]}
@@ -65,10 +78,10 @@ function gateAction(source) {
 }
 
 function severity(source) {
-  var el = `<span>${source}</span>`;
+  var el = reportText(source);
   if (
     typeof source === "string" &&
-    source.trim().toLowerCase().match(/(critical|high|medium|low|negligible|unknown)/g)
+    source.trim().toLowerCase().match(/^(critical|high|medium|low|negligible|unknown)$/)
   ) {
     const severityClassMap = {
       critical: "danger",
@@ -81,10 +94,10 @@ function severity(source) {
     const sev = source.trim().toLowerCase();
     el = `
       <span style="display:none;">
-        ${severityLookup[source.toLowerCase()]}
+        ${severityLookup[sev]}
       </span>
       <span class="vuln label label-${severityClassMap[sev]}">
-        ${source}
+        ${reportText(source)}
       </span>
     `;
   }
@@ -94,13 +107,13 @@ function severity(source) {
 function dateToRelative(source) {
   const isNone = isSourceNoneString(source);
   if (isNone) return "";
-  return `<span style="display:none;">${source}</span><span>${timeDifference(Date.now(), Date.parse(source))}</span>`;
+  return `<span style="display:none;">${reportText(source)}</span><span>${timeDifference(Date.now(), Date.parse(source))}</span>`;
 }
 
 function fixAvailableRender(source) {
   const isNone = isSourceNoneString(source);
   if (isNone) return "";
-  return source;
+  return reportText(source);
 }
 
 const newEngineColumnsToUse = ["Stop_Actions"];
@@ -127,7 +140,7 @@ const getNewEnginePolicyEvalSummaryConf = (tableObj) => ({
   columnDefs: [
     {
       targets: 0,
-      render: (source) => `<span class="label label-danger">${source}</span>`,
+      render: (source) => `<span class="label label-danger">${reportText(source)}</span>`,
     },
   ],
 });
@@ -183,6 +196,7 @@ function buildPolicyEvalTable(tableId, outputFile) {
               targets: lastColumn,
               render: gateAction,
             },
+            { targets: "_all", render: reportText },
           ],
         });
       });
@@ -247,6 +261,10 @@ function buildSecurityTable(tableId, outputFile) {
           ],
           columnDefs: [
             {
+              targets: 0,
+              render: advisoryLink,
+            },
+            {
               targets: 1, // Severity
               render: severity,
             },
@@ -262,6 +280,7 @@ function buildSecurityTable(tableId, outputFile) {
               targets: 7, // Fix Date
               render: dateToRelative,
             },
+            { targets: "_all", render: reportText },
           ],
         });
         drawSecurityTable();
@@ -342,36 +361,8 @@ function drawSecurityTable() {
   var rows = [];
   var tableData = getFilteredData(vulnerabilitiesData);
   tableData.data.forEach(function (row) {
-    const cveID = row[tableColFor("CVE ID", tableData)];
-    const url = row[tableColFor("URL", tableData)];
-    let vulnColumn;
-
-    if (url && url.startsWith("<")) {
-      vulnColumn = `
-        <div style="white-space: nowrap;">
-          ${cveID}
-        </div>
-        <div>
-         ${url}
-        </div>
-      `;
-    } else {
-      let linkUrl = url;
-      linkUrl = vulnerabilityAdvisoryUrl(cveID) || linkUrl;
-
-      if (linkUrl) {
-        vulnColumn = `
-          <a style="white-space: nowrap;" href="${linkUrl}" target="_blank" rel="noopener noreferrer">
-            ${cveID}
-          </a>
-        `;
-      } else {
-        vulnColumn = cveID || "";
-      }
-    }
-
     rows.push([
-      vulnColumn,
+      row[tableColFor("CVE ID", tableData)],
       row[tableColFor("Severity", tableData)],
       row[tableColFor("Vulnerability Package", tableData)],
       row[tableColFor("Package Type", tableData)] || "",
@@ -465,12 +456,8 @@ function buildDiffTable(addedTableId, fixedTableId, outputFile) {
       var addedRows = [];
       if (data.vulnerabilitiesAdded) {
         data.vulnerabilitiesAdded.forEach(function (vuln) {
-          var advisoryUrl = vulnerabilityAdvisoryUrl(vuln.cve);
-          var cveLink = advisoryUrl
-            ? `<a style="white-space: nowrap;" href="${advisoryUrl}" target="_blank" rel="noopener noreferrer">${vuln.cve}</a>`
-            : vuln.cve;
           addedRows.push([
-            cveLink,
+            vuln.cve,
             vuln.severity || "",
             vuln.packageName || "N/A",
             vuln.packageVersion || "N/A",
@@ -487,12 +474,8 @@ function buildDiffTable(addedTableId, fixedTableId, outputFile) {
       var fixedRows = [];
       if (data.vulnerabilitiesFixed) {
         data.vulnerabilitiesFixed.forEach(function (vuln) {
-          var advisoryUrl = vulnerabilityAdvisoryUrl(vuln.cve);
-          var cveLink = advisoryUrl
-            ? `<a style="white-space: nowrap;" href="${advisoryUrl}" target="_blank" rel="noopener noreferrer">${vuln.cve}</a>`
-            : vuln.cve;
           fixedRows.push([
-            cveLink,
+            vuln.cve,
             vuln.severity || "",
             vuln.packageName || "N/A",
             vuln.packageVersion || "N/A",
@@ -506,33 +489,21 @@ function buildDiffTable(addedTableId, fixedTableId, outputFile) {
       }
 
       jQuery(document).ready(function () {
-        // Initialize Added Vulnerabilities Table
-        jQuery(addedTableId).DataTable({
-          retrieve: true,
-          data: addedRows,
-          columns: headers,
-          order: [[1, "asc"]], // Sort by severity
-          columnDefs: [
-            {
-              targets: 1, // Severity column
-              render: severity,
-            },
-          ],
-        });
-
-        // Initialize Fixed Vulnerabilities Table
-        jQuery(fixedTableId).DataTable({
-          retrieve: true,
-          data: fixedRows,
-          columns: headers,
-          order: [[1, "asc"]], // Sort by severity
-          columnDefs: [
-            {
-              targets: 1, // Severity column
-              render: severity,
-            },
-          ],
-        });
+        const initDiffTable = (tableId, rows) => {
+          jQuery(tableId).DataTable({
+            retrieve: true,
+            data: rows,
+            columns: headers,
+            order: [[1, "asc"]],
+            columnDefs: [
+              { targets: 0, render: advisoryLink },
+              { targets: 1, render: severity },
+              { targets: "_all", render: reportText },
+            ],
+          });
+        };
+        initDiffTable(addedTableId, addedRows);
+        initDiffTable(fixedTableId, fixedRows);
       });
     })
     .fail(function () {
