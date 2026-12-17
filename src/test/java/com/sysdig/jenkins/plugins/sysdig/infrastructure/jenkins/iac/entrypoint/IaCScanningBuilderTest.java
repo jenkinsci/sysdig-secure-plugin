@@ -7,17 +7,22 @@ import static org.mockito.Mockito.*;
 
 import com.sysdig.jenkins.plugins.sysdig.TestMother;
 import com.sysdig.jenkins.plugins.sysdig.domain.SysdigLogger;
+import com.sysdig.jenkins.plugins.sysdig.e2e.JenkinsTestHelpers;
 import com.sysdig.jenkins.plugins.sysdig.infrastructure.jenkins.iac.ui.IaCAction;
 import hudson.FilePath;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
+import hudson.model.User;
+import hudson.security.ACL;
 import hudson.slaves.WorkspaceList;
 import java.io.IOException;
 import java.nio.file.Path;
+import jenkins.model.Jenkins;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.mockito.ArgumentCaptor;
 
@@ -31,6 +36,29 @@ class IaCScanningBuilderTest {
     @BeforeEach
     void setUp(JenkinsRule rule) {
         jenkins = rule;
+    }
+
+    @Test
+    void readersCannotProbeOrListControllerCredentials() throws Exception {
+        jenkins.jenkins.setSecurityRealm(jenkins.createDummySecurityRealm());
+        jenkins.jenkins.setAuthorizationStrategy(
+                new MockAuthorizationStrategy().grant(Jenkins.READ).everywhere().to("reader"));
+        new JenkinsTestHelpers(jenkins).configureSysdigCredentials();
+        var descriptor = jenkins.jenkins.getDescriptorByType(IaCScanningBuilder.DescriptorImpl.class);
+        assertTrue(descriptor.doFillEngineCredentialsIdItems("").stream()
+                .anyMatch(option -> "sysdig-secure".equals(option.value)));
+
+        var client = jenkins.createWebClient().login("reader");
+        String check = "descriptorByName/" + descriptor.getId() + "/checkCredentialsId?value=";
+        client.assertFails(check + "sysdig-secure", 404);
+        client.assertFails(check + "missing", 404);
+        try (var ignored = ACL.as2(User.getById("reader", false).impersonate2())) {
+            assertTrue(Jenkins.get().hasPermission(Jenkins.READ));
+            assertFalse(Jenkins.get().hasPermission(Jenkins.ADMINISTER));
+            var options = descriptor.doFillEngineCredentialsIdItems("current");
+            assertEquals(1, options.size());
+            assertEquals("current", options.get(0).value);
+        }
     }
 
     /**
