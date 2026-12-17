@@ -89,7 +89,7 @@
                                                 </fieldset>
                                             </div>
                                             <div class="col-sm-1 download-csv">
-                                                <button class="btn btn-primary" onclick="download_csv()">
+                                                <button type="button" id="download-csv" class="btn btn-primary">
                                                     Download CSV
                                                 </button>
                                             </div>
